@@ -39,15 +39,12 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME"
 
-      # The repository's current Gradle wrapper binary is absent after the
-      # initial source import repair. Use Gradle's official setup action
-      # directly until a genuine wrapper is restored.
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Run pure playback and sync tests
+      - name: Run pure playback, sync, and transport tests
         run: |
           rm -rf build/pure-tests
           mkdir -p build/pure-tests
@@ -60,10 +57,16 @@ jobs:
             app/src/main/java/com/together/netflixsessionprobe/SyncDecision.java \
             app/src/main/java/com/together/netflixsessionprobe/SyncPolicy.java \
             app/src/main/java/com/together/netflixsessionprobe/SyncEngine.java \
+            app/src/main/java/com/together/netflixsessionprobe/PartyMessageType.java \
+            app/src/main/java/com/together/netflixsessionprobe/PartyEnvelope.java \
+            app/src/main/java/com/together/netflixsessionprobe/InMemoryPartyTransport.java \
+            app/src/main/java/com/together/netflixsessionprobe/PartyInbox.java \
             tests/PlaybackMathTest.java \
-            tests/SyncEngineTest.java
+            tests/SyncEngineTest.java \
+            tests/CrossDeviceTransportTest.java
           java -cp build/pure-tests com.together.netflixsessionprobe.PlaybackMathTest
           java -cp build/pure-tests com.together.netflixsessionprobe.SyncEngineTest
+          java -cp build/pure-tests com.together.netflixsessionprobe.CrossDeviceTransportTest
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
