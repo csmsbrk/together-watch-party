@@ -62,6 +62,8 @@ jobs:
             app/src/main/java/com/together/netflixsessionprobe/PartyTransport.java \
             app/src/main/java/com/together/netflixsessionprobe/InMemoryPartyTransport.java \
             app/src/main/java/com/together/netflixsessionprobe/PartyInbox.java \
+            app/src/main/java/com/together/netflixsessionprobe/DeviceKind.java \
+            app/src/main/java/com/together/netflixsessionprobe/HelloPayload.java \
             tests/PlaybackMathTest.java \
             tests/SyncEngineTest.java \
             tests/CrossDeviceTransportTest.java
