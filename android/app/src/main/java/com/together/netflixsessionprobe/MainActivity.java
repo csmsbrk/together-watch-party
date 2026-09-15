@@ -14,10 +14,17 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** Diagnostic harness for PlaybackController v0.1. */
 public class MainActivity extends Activity {
+    private static final long COMMAND_OBSERVE_DELAY_MS=1200;
+    private static final long SEEK_SAMPLE_INTERVAL_MS=500;
+    private static final int SEEK_SAMPLE_COUNT=6;
+    private static final long SEEK_TOLERANCE_MS=2500;
+
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LinearLayout body; private TextView status,details,last;
     private Button play,pause,minus,plus,refresh;
@@ -35,7 +42,7 @@ public class MainActivity extends Activity {
         pause=button("Pause",()->runCommand("PAUSE",()->controller.pause(),null));
         minus=button("Seek -10s",()->seekBy(-10000)); plus=button("Seek +10s",()->seekBy(10000));
         last=label("Last command: none");last.setTextIsSelectable(true);
-        label("DISPATCHED means Android accepted the request; it does not prove Netflix changed. The harness observes state again after a short delay and reports OBSERVED_SUCCESS or OBSERVED_NO_CHANGE.");
+        label("DISPATCHED means Android accepted the request; it does not prove Netflix changed. Play/pause are checked after a short delay. Seek is sampled for up to 3 seconds so delayed MediaSession position updates do not create a false failure.");
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
     private TextView label(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(15);t.setTextColor(Color.rgb(35,35,42));t.setPadding(0,dp(8),0,dp(8));body.addView(t);return t;}
@@ -53,9 +60,27 @@ public class MainActivity extends Activity {
         try{result=call.run();}catch(RuntimeException e){last.setText(name+"\nCommand exception: "+e.getClass().getSimpleName());return;}
         last.setText(name+"\nDispatch: "+result+"\nBefore: "+summary(before)+"\nObserved: pending...");refresh();
         if(result!=CommandResult.DISPATCHED)return;
-        handler.postDelayed(()->{PlaybackSnapshot after=controller.getSnapshot();boolean success=observed(name,before,after,seekTarget);last.setText(name+"\nDispatch: "+result+"\nBefore: "+summary(before)+"\nAfter: "+summary(after)+"\nObserved: "+(success?"OBSERVED_SUCCESS":"OBSERVED_NO_CHANGE"));refresh();},1200);
+        if(seekTarget!=null){observeSeek(name,result,before,seekTarget);return;}
+        handler.postDelayed(()->{PlaybackSnapshot after=controller.getSnapshot();boolean success=observed(name,before,after,null);last.setText(name+"\nDispatch: "+result+"\nBefore: "+summary(before)+"\nAfter: "+summary(after)+"\nObserved: "+(success?"OBSERVED_SUCCESS":"OBSERVED_NO_CHANGE"));refresh();},COMMAND_OBSERVE_DELAY_MS);
     }
-    private boolean observed(String name,PlaybackSnapshot before,PlaybackSnapshot after,Long target){if(after==null)return false;if(name.startsWith("PLAY"))return after.state==PlaybackStatus.PLAYING;if(name.startsWith("PAUSE"))return after.state==PlaybackStatus.PAUSED;if(target!=null&&after.positionMs>=0)return Math.abs(after.positionMs-target)<=2500;return before!=null&&after.positionMs!=before.positionMs;}
+    private void observeSeek(String name,CommandResult result,PlaybackSnapshot before,long target){
+        List<String> samples=new ArrayList<>();
+        sampleSeek(name,result,before,target,samples,0);
+    }
+    private void sampleSeek(String name,CommandResult result,PlaybackSnapshot before,long target,List<String> samples,int index){
+        handler.postDelayed(()->{
+            PlaybackSnapshot current=controller.getSnapshot();
+            long error=current==null||current.positionMs<0?Long.MAX_VALUE:Math.abs(current.positionMs-target);
+            samples.add((index+1)+": "+summary(current)+(error==Long.MAX_VALUE?"":" (target error "+fmt(error)+")"));
+            boolean success=error<=SEEK_TOLERANCE_MS;
+            if(success||index+1>=SEEK_SAMPLE_COUNT){
+                last.setText(name+"\nDispatch: "+result+"\nBefore: "+summary(before)+"\nTarget: "+fmt(target)+"\nSamples:\n"+join(samples)+"\nObserved: "+(success?"OBSERVED_SUCCESS":"OBSERVED_NO_CHANGE"));
+                refresh();
+            }else sampleSeek(name,result,before,target,samples,index+1);
+        },SEEK_SAMPLE_INTERVAL_MS);
+    }
+    private String join(List<String> values){StringBuilder b=new StringBuilder();for(String value:values){if(b.length()>0)b.append('\n');b.append(value);}return b.toString();}
+    private boolean observed(String name,PlaybackSnapshot before,PlaybackSnapshot after,Long target){if(after==null)return false;if(name.startsWith("PLAY"))return after.state==PlaybackStatus.PLAYING;if(name.startsWith("PAUSE"))return after.state==PlaybackStatus.PAUSED;if(target!=null&&after.positionMs>=0)return Math.abs(after.positionMs-target)<=SEEK_TOLERANCE_MS;return before!=null&&after.positionMs!=before.positionMs;}
     private String summary(PlaybackSnapshot s){return s==null?"unavailable":s.state+" @ "+fmt(s.positionMs);}
     @Override protected void onResume(){super.onResume();handler.removeCallbacks(tick);handler.post(tick);}
     @Override protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
