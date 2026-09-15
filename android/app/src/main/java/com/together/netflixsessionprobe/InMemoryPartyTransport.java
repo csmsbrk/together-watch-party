@@ -7,9 +7,10 @@ import java.util.List;
  * Deterministic transport used before real networking. Messages are queued
  * explicitly so tests can deliver them normally, late, duplicated, or out of order.
  */
-public final class InMemoryPartyTransport {
+public final class InMemoryPartyTransport implements PartyTransport {
     private final List<PartyEnvelope<?>> queue = new ArrayList<>();
 
+    @Override
     public void send(PartyEnvelope<?> message) {
         if (message == null) throw new IllegalArgumentException("message required");
         queue.add(message);
