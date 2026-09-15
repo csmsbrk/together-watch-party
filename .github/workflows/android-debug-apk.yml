@@ -39,13 +39,31 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME"
 
-      # The repository's current gradle-wrapper.jar is malformed from the
-      # initial source import. Use Gradle's official setup action directly
-      # so CI can build without relying on that wrapper binary.
+      # The repository's current Gradle wrapper binary is absent after the
+      # initial source import repair. Use Gradle's official setup action
+      # directly until a genuine wrapper is restored.
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+
+      - name: Run pure playback and sync tests
+        run: |
+          rm -rf build/pure-tests
+          mkdir -p build/pure-tests
+          javac -d build/pure-tests \
+            app/src/main/java/com/together/netflixsessionprobe/PlaybackStatus.java \
+            app/src/main/java/com/together/netflixsessionprobe/PlaybackCapabilities.java \
+            app/src/main/java/com/together/netflixsessionprobe/PlaybackSnapshot.java \
+            app/src/main/java/com/together/netflixsessionprobe/PlaybackMath.java \
+            app/src/main/java/com/together/netflixsessionprobe/SyncAction.java \
+            app/src/main/java/com/together/netflixsessionprobe/SyncDecision.java \
+            app/src/main/java/com/together/netflixsessionprobe/SyncPolicy.java \
+            app/src/main/java/com/together/netflixsessionprobe/SyncEngine.java \
+            tests/PlaybackMathTest.java \
+            tests/SyncEngineTest.java
+          java -cp build/pure-tests com.together.netflixsessionprobe.PlaybackMathTest
+          java -cp build/pure-tests com.together.netflixsessionprobe.SyncEngineTest
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
