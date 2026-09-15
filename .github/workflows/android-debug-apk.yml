@@ -34,19 +34,21 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      # GitHub's Ubuntu Android runner already provides the Android SDK.
-      # Avoid setup-android here: its sdkmanager bootstrap currently tries
-      # to resolve the removed legacy `tools` package on this runner image.
       - name: Verify Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME"
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x gradlew
+      # The repository's current gradle-wrapper.jar is malformed from the
+      # initial source import. Use Gradle's official setup action directly
+      # so CI can build without relying on that wrapper binary.
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
       - name: Upload Together debug APK
         uses: actions/upload-artifact@v4
