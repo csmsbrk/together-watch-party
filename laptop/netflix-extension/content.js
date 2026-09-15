@@ -4,14 +4,15 @@
 
   const findVideo = () => document.querySelector("video");
   const seconds = value => Number.isFinite(value) ? value.toFixed(3) : "n/a";
+  const MAX_EVENTS = 30;
 
   const panel = document.createElement("div");
   panel.id = ID;
   Object.assign(panel.style, {
     position: "fixed", right: "16px", top: "16px", zIndex: "2147483647",
-    width: "370px", padding: "12px", background: "rgba(0,0,0,.88)",
+    width: "410px", padding: "12px", background: "rgba(0,0,0,.88)",
     color: "white", font: "13px/1.4 monospace", border: "1px solid #777",
-    borderRadius: "8px", whiteSpace: "pre-wrap"
+    borderRadius: "8px", whiteSpace: "pre-wrap", maxHeight: "80vh", overflow: "auto"
   });
 
   const status = document.createElement("div");
@@ -19,117 +20,123 @@
   controls.style.marginTop = "8px";
   panel.append(status, controls);
 
-  const observe = (label, before, expectedDelta = null) => {
-    const samples = [];
-    let count = 0;
-    const beforePosition = Number((before.match(/@ ([0-9.]+) s/) || [])[1]);
-    const timer = setInterval(() => {
-      const video = findVideo();
-      count++;
-      if (!video) {
-        samples.push(`${count}: video unavailable`);
-      } else {
-        const delta = Number.isFinite(beforePosition) ? video.currentTime - beforePosition : null;
-        const deltaText = delta == null ? "" : ` · delta ${delta.toFixed(3)} s`;
-        samples.push(`${count}: ${video.paused ? "PAUSED" : "PLAYING"} @ ${seconds(video.currentTime)} s${deltaText}`);
+  let observing = false;
+  let observedVideo = null;
+  let baselinePosition = null;
+  let events = [];
+  let lastTimeUpdatePosition = null;
+
+  const pushEvent = (name, video, extra = "") => {
+    if (!observing) return;
+    const now = performance.now();
+    const position = video && Number.isFinite(video.currentTime) ? video.currentTime : NaN;
+    const delta = Number.isFinite(baselinePosition) && Number.isFinite(position)
+      ? position - baselinePosition : NaN;
+    const line = `${(now / 1000).toFixed(3)}s ${name} @ ${seconds(position)} s` +
+      (Number.isFinite(delta) ? ` · baseline delta ${delta.toFixed(3)} s` : "") +
+      (extra ? ` · ${extra}` : "");
+    events.push(line);
+    if (events.length > MAX_EVENTS) events.shift();
+    render();
+  };
+
+  const handlers = {
+    seeking: e => pushEvent("seeking", e.currentTarget),
+    seeked: e => pushEvent("seeked", e.currentTarget),
+    play: e => pushEvent("play", e.currentTarget),
+    playing: e => pushEvent("playing", e.currentTarget),
+    pause: e => pushEvent("pause", e.currentTarget),
+    waiting: e => pushEvent("waiting", e.currentTarget),
+    stalled: e => pushEvent("stalled", e.currentTarget),
+    ratechange: e => pushEvent("ratechange", e.currentTarget, `speed ${e.currentTarget.playbackRate.toFixed(2)}`),
+    timeupdate: e => {
+      const position = e.currentTarget.currentTime;
+      if (lastTimeUpdatePosition == null || Math.abs(position - lastTimeUpdatePosition) >= 2) {
+        const jump = lastTimeUpdatePosition == null ? "" : `jump ${(position - lastTimeUpdatePosition).toFixed(3)} s`;
+        lastTimeUpdatePosition = position;
+        pushEvent("timeupdate", e.currentTarget, jump);
       }
-      status.dataset.lastCommand = `${label}\nBefore: ${before}\nSamples:\n${samples.join("\n")}`;
-      render();
-      const movedEnough = expectedDelta != null && video && Number.isFinite(beforePosition) &&
-        (expectedDelta < 0 ? video.currentTime <= beforePosition - 5 : video.currentTime >= beforePosition + 5);
-      if (count >= 6 || movedEnough) clearInterval(timer);
-    }, 500);
+    }
   };
 
-  // Netflix documents seeking through its own on-screen playback controls. For this
-  // spike we intentionally avoid writing video.currentTime because real testing
-  // showed that direct mutation can break the Netflix playback session.
-  const findNetflixSeekButton = direction => {
-    const wanted = direction < 0
-      ? /back|rewind|previous|10 seconds/i
-      : /forward|skip|next|10 seconds/i;
-    const candidates = [...document.querySelectorAll("button, [role='button']")];
-    return candidates.find(el => {
-      if (el.closest(`#${ID}`)) return false;
-      const label = [
-        el.getAttribute("aria-label"),
-        el.getAttribute("data-uia"),
-        el.getAttribute("title"),
-        el.textContent
-      ].filter(Boolean).join(" ");
-      return wanted.test(label);
-    }) || null;
+  const detach = () => {
+    if (!observedVideo) return;
+    Object.entries(handlers).forEach(([name, handler]) => observedVideo.removeEventListener(name, handler));
+    observedVideo = null;
   };
 
-  const seekViaNetflixUi = direction => {
+  const startObservation = () => {
+    detach();
     const video = findVideo();
-    if (!video) return { result: "NO_VIDEO" };
-
-    // Moving the pointer is normally what exposes Netflix's native player controls.
-    document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: innerWidth / 2, clientY: innerHeight - 80 }));
-    const button = findNetflixSeekButton(direction);
-    if (!button) return { result: "UNSUPPORTED", detail: "Netflix seek control not found" };
-    button.click();
-    return { result: "DISPATCHED", detail: "Netflix native control clicked" };
-  };
-
-  const command = async kind => {
-    const video = findVideo();
+    events = [];
+    lastTimeUpdatePosition = null;
     if (!video) {
-      status.dataset.lastCommand = `${kind}: NO_VIDEO`;
+      observing = false;
+      baselinePosition = null;
+      events.push("No Netflix video element found.");
       return render();
     }
-    const before = `${video.paused ? "PAUSED" : "PLAYING"} @ ${seconds(video.currentTime)} s`;
-    try {
-      if (kind === "PLAY") await video.play();
-      if (kind === "PAUSE") video.pause();
-
-      if (kind === "SEEK -10" || kind === "SEEK +10") {
-        const direction = kind === "SEEK -10" ? -1 : 1;
-        const outcome = seekViaNetflixUi(direction);
-        status.dataset.lastCommand = `${kind}\nDispatch: ${outcome.result}\n${outcome.detail || ""}`;
-        render();
-        if (outcome.result === "DISPATCHED") observe(kind, before, direction * 10);
-        return;
-      }
-
-      status.dataset.lastCommand = `${kind}\nDispatch: DISPATCHED`;
-      observe(kind, before);
-    } catch (error) {
-      status.dataset.lastCommand = `${kind}\nDispatch: FAILED\n${String(error)}`;
-      render();
-    }
+    observedVideo = video;
+    baselinePosition = video.currentTime;
+    observing = true;
+    Object.entries(handlers).forEach(([name, handler]) => video.addEventListener(name, handler));
+    pushEvent("OBSERVATION_STARTED", video, "Use Netflix's own seek control now");
+    render();
   };
 
-  ["PLAY", "PAUSE", "SEEK -10", "SEEK +10"].forEach(kind => {
+  const stopObservation = () => {
+    if (observing && observedVideo) pushEvent("OBSERVATION_STOPPED", observedVideo);
+    observing = false;
+    detach();
+    render();
+  };
+
+  const addButton = (label, fn) => {
     const button = document.createElement("button");
-    button.textContent = kind;
+    button.textContent = label;
     button.style.margin = "2px";
-    button.addEventListener("click", () => command(kind));
+    button.addEventListener("click", fn);
     controls.appendChild(button);
-  });
+  };
+
+  addButton("START OBSERVATION", startObservation);
+  addButton("STOP", stopObservation);
+  addButton("CLEAR LOG", () => { events = []; render(); });
 
   const render = () => {
     const video = findVideo();
     const snapshot = video ? [
-      "Together · Laptop Netflix Adapter 0.2",
+      "Together · Laptop Netflix Adapter 0.3",
+      "Mode: manual seek observer (read-only)",
       "Video: Connected",
       `State: ${video.paused ? "PAUSED" : "PLAYING"}`,
       `Position: ${seconds(video.currentTime)} s`,
       `Duration: ${seconds(video.duration)} s`,
       `Speed: ${video.playbackRate.toFixed(2)}`,
-      "Seek mode: Netflix native control",
+      `Observing: ${observing ? "YES" : "NO"}`,
       "",
-      status.dataset.lastCommand || "Last command: none"
+      "Trace:",
+      events.length ? events.join("\n") : "No events yet."
     ] : [
-      "Together · Laptop Netflix Adapter 0.2",
+      "Together · Laptop Netflix Adapter 0.3",
+      "Mode: manual seek observer (read-only)",
       "Video: Not connected",
-      "Open a Netflix title and start playback."
+      `Observing: ${observing ? "YES" : "NO"}`,
+      "",
+      "Trace:",
+      events.length ? events.join("\n") : "Open a Netflix title and start playback."
     ];
     status.textContent = snapshot.join("\n");
   };
 
   document.documentElement.appendChild(panel);
   render();
-  setInterval(render, 500);
+  setInterval(() => {
+    if (observing && observedVideo && !document.contains(observedVideo)) {
+      pushEvent("VIDEO_REMOVED", observedVideo);
+      observing = false;
+      detach();
+    }
+    render();
+  }, 500);
 })();
