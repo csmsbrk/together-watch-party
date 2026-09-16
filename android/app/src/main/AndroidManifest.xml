@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Deliberately no INTERNET or notification-content permissions. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <queries><package android:name="com.netflix.mediaclient" /></queries>
     <application android:label="Together · Netflix session test" android:theme="@style/AppTheme"
-        android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+        android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
