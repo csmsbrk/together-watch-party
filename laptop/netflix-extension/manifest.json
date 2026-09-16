@@ -1,10 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Together Netflix Adapter Spike",
-  "version": "0.1.0",
-  "description": "Local feasibility probe for reading and controlling Netflix HTML5 playback for Together.",
+  "version": "0.2.0",
+  "description": "Netflix Web playback adapter and local transport probe for Together.",
   "permissions": [],
-  "host_permissions": ["https://www.netflix.com/*"],
+  "host_permissions": [
+    "https://www.netflix.com/*",
+    "ws://localhost/*",
+    "ws://127.0.0.1/*"
+  ],
   "content_scripts": [
     {
       "matches": ["https://www.netflix.com/*"],
