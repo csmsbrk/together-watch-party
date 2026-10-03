@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private static final long COMMAND_OBSERVE_DELAY_MS=1200, SEEK_SAMPLE_INTERVAL_MS=500, SEEK_TOLERANCE_MS=2500;
     private static final int SEEK_SAMPLE_COUNT=6;
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private long lastRemoteSequence=0;
     private LinearLayout body; private TextView status,details,last,lanState,remoteSnapshot; private EditText lanHost;
     private Button play,pause,minus,plus,refresh; private NetflixPlaybackController controller; private LanWebSocketClient lanClient;
     private final Runnable tick=new Runnable(){public void run(){refresh();handler.postDelayed(this,2000);}};
@@ -43,7 +44,15 @@ public class MainActivity extends Activity {
         lanState=label("LAN: DISCONNECTED"); remoteSnapshot=label("Laptop snapshot: none");remoteSnapshot.setTextIsSelectable(true);
         label("First gate: start tools/lan-relay/server.js on the laptop, connect here using the laptop IPv4 address, then press SEND SNAPSHOT in the Netflix browser adapter. A received JSON envelope proves real laptop → Android transport.");
     }
-    private void connectLan(){String host=lanHost.getText().toString().trim();if(host.isEmpty()){lanState.setText("LAN: enter laptop IPv4 first");return;}if(lanClient!=null)lanClient.close();lanClient=new LanWebSocketClient(new LanWebSocketClient.Listener(){public void onState(String s){handler.post(()->lanState.setText("LAN: "+s));}public void onText(String text){handler.post(()->remoteSnapshot.setText("Laptop snapshot received:\n"+text));}});lanClient.connect(host,8765);}
+    private void connectLan(){String host=lanHost.getText().toString().trim();if(host.isEmpty()){lanState.setText("LAN: enter laptop IPv4 first");return;}if(lanClient!=null)lanClient.close();lastRemoteSequence=0;lanClient=new LanWebSocketClient(new LanWebSocketClient.Listener(){public void onState(String s){handler.post(()->lanState.setText("LAN: "+s));}public void onText(String text){handler.post(()->receiveRemote(text));}});lanClient.connect(host,8765);}
+    private void receiveRemote(String text){
+        try{
+            RemotePlaybackState remote=RemotePlaybackState.parse(text,"local-party-v0.1");
+            if(remote.sequenceNumber<=lastRemoteSequence){lanState.setText("LAN: ignored duplicate/older snapshot");return;}
+            lastRemoteSequence=remote.sequenceNumber;
+            remoteSnapshot.setText("Laptop snapshot received:\n"+remote.diagnostic());
+        }catch(Exception e){lanState.setText("LAN: rejected message - "+e.getMessage());}
+    }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
     private TextView label(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(15);t.setTextColor(Color.rgb(35,35,42));t.setPadding(0,dp(8),0,dp(8));body.addView(t);return t;}
     private Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(v->r.run());body.addView(b);return b;}
@@ -64,3 +73,4 @@ public class MainActivity extends Activity {
     @Override protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){if(lanClient!=null)lanClient.close();super.onDestroy();}
 }
+

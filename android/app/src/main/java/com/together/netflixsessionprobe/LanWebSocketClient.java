@@ -29,7 +29,7 @@ public final class LanWebSocketClient {
     private void run(String host,int port){
         try{
             listener.onState("CONNECTING");
-            Socket s=new Socket(); s.connect(new InetSocketAddress(host,port),4000); socket=s;
+            Socket s=new Socket(); socket=s; s.connect(new InetSocketAddress(host,port),4000); s.setSoTimeout(5000);
             BufferedInputStream in=new BufferedInputStream(s.getInputStream());
             BufferedOutputStream out=new BufferedOutputStream(s.getOutputStream());
             byte[] nonce=new byte[16]; new SecureRandom().nextBytes(nonce);
@@ -40,10 +40,10 @@ public final class LanWebSocketClient {
             if(!headers.startsWith("HTTP/1.1 101"))throw new IOException("Upgrade rejected");
             String expected=Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)));
             if(!headers.toLowerCase().contains("sec-websocket-accept: "+expected.toLowerCase()))throw new IOException("Bad accept key");
-            listener.onState("CONNECTED");
+            s.setSoTimeout(0); listener.onState("CONNECTED");
             while(running){String text=readTextFrame(in);if(text!=null)listener.onText(text);}
         }catch(Exception e){if(running)listener.onState("ERROR: "+e.getClass().getSimpleName()+" "+e.getMessage());}
-        finally{closeSocket();if(running)listener.onState("DISCONNECTED");}
+        finally{closeSocket();running=false;}
     }
 
     private String readHeaders(BufferedInputStream in)throws IOException{
@@ -63,3 +63,4 @@ public final class LanWebSocketClient {
     public void close(){running=false;closeSocket();}
     private void closeSocket(){Socket s=socket;socket=null;if(s!=null)try{s.close();}catch(IOException ignored){}}
 }
+
